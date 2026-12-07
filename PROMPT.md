@@ -132,9 +132,9 @@ attachments (kind = link|file, title, url, file_name, original_name, size).
 ## 2. Короткий промт «продолжи работу»
 
 ```text
-Продолжи работу над портативным Kanban (E:\oclode\Kanban). Это .NET 8 WinExe + ASP.NET Core
+Продолжи работу над портативным Kanban (E:\deepseek\Dkanban). Это .NET 8 WinExe + ASP.NET Core
 minimal API + SQLite, интерфейс на vanilla JS вшит в exe. Две сборки: dist\Kanban (с WebDAV)
-и dist\Kanban-Basic (без, -p:NoSync=true). Версия 1.2.2.
+и dist\Kanban-Basic (без, -p:NoSync=true). Версия 1.3.6.
 
 Структура: Program.cs (запуск, трей, обновление, синхронизация при старте/выходе), Api.cs
 (эндпоинты, статика), Store.cs (SQLite, схема, импорт/экспорт), Infrastructure.cs (конфиг,
@@ -147,8 +147,9 @@ README.md / README-basic.md.
 - интерфейс и документация на русском, стиль существующий, без фреймворков и CDN;
 - данные только в папке приложения, без реестра и %APPDATA%, без прав администратора;
 - синхронизация — снимком (kanban.json + files/), конфликты решает пользователь, пароль DPAPI;
-- проверки: C:\Users\Bisik\AppData\Local\Temp\kanban-smoke.ps1 и kanban-sync-test.ps1
-  (локальный WebDAV-сервер в webdav-mock), плюс реальный Mail.ru через kanban-mailru-test.ps1.
+- проверки: сборка без предупреждений, затем ручной прогон dist\Kanban\Kanban.exe (создать
+  карточку, перезапустить, проверить экспорт CSV); для правок в Sync.cs — локальный WebDAV-сервер
+  (можно заглушку), реальные Яндекс.Диск и Mail.ru требуют аккаунта и не проверяются в CI.
 
 Сначала прочитай README и перечисленные файлы, затем предложи план правки, покажи diff и прогони тесты.
 ```
