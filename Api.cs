@@ -236,6 +236,28 @@ public static class Api
         // ---- обслуживание ----
         app.MapPost("/api/backup", () => Guard(() => Results.Json(new { file = store.Backup() })));
 
+        // Восстановление базы из копии в backups\. Приложение делает страховочную копию,
+        // подменяет файл после своего закрытия и запускается заново.
+        app.MapPost("/api/backup/restore", (RestoreBackupReq req) => Guard(() =>
+        {
+            string path = ResolveBackupFile(store.BackupDir, req.File, BackupKind.Database);
+
+            // Порядок важен: сначала копия проверяется и откладывается в сторону, и только потом
+            // создаётся страховочная копия — её уборка может удалить исходный файл.
+            DbRestore.Stage(store.DataDir, path);
+            store.Backup("kanban-before-restore");
+            DbRestore.Launch(store.DataDir, Path.GetFileName(path), quit);
+
+            return Results.Json(new { ok = true, restarting = true, file = Path.GetFileName(path) });
+        }));
+
+        // Файл копии как есть: нужен, чтобы забрать копию себе или вернуть JSON-снимок через импорт.
+        app.MapGet("/api/backup/file", (string? name) => Guard(() =>
+        {
+            string path = ResolveBackupFile(store.BackupDir, name, BackupKind.Any);
+            return Results.File(path, "application/octet-stream", Path.GetFileName(path));
+        }));
+
         app.MapGet("/api/export", () => Guard(() =>
         {
             byte[] bytes = Encoding.UTF8.GetBytes(store.ExportJson());
@@ -258,8 +280,18 @@ public static class Api
         app.MapGet("/api/info", () => Guard(() =>
         {
             var db = new FileInfo(store.DbPath);
-            var backups = new DirectoryInfo(store.BackupDir).Exists
-                ? new DirectoryInfo(store.BackupDir).GetFiles("kanban-*.db")
+            var dbDir = new DirectoryInfo(store.BackupDir);
+            var backups = dbDir.Exists
+                ? dbDir.GetFiles("kanban-*.db")
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .Take(20)
+                    .Select(f => new { name = f.Name, size = f.Length, date = f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") })
+                    .ToArray()
+                : Array.Empty<object>();
+
+            // Снимки перед синхронизацией — это JSON, а не файл базы: восстанавливаются импортом.
+            var snapshots = dbDir.Exists
+                ? dbDir.GetFiles("kanban-local-*.json")
                     .OrderByDescending(f => f.LastWriteTimeUtc)
                     .Take(20)
                     .Select(f => new { name = f.Name, size = f.Length, date = f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") })
@@ -285,6 +317,7 @@ public static class Api
                 filesCount,
                 filesSize,
                 backups,
+                snapshots,
                 updateDir = Updater.Dir(store.DataDir),
             });
         }));
@@ -353,6 +386,38 @@ public static class Api
     {
         public long BoardId { get; set; }
         public long[] Ids { get; set; } = Array.Empty<long>();
+    }
+
+    public sealed class RestoreBackupReq
+    {
+        public string? File { get; set; }
+    }
+
+    private enum BackupKind { Database, Snapshot, Any }
+
+    /// <summary>Имя файла из backups\: отсекаем пути и проверяем, что это копия базы или снимок.</summary>
+    private static string ResolveBackupFile(string backupDir, string? name, BackupKind kind)
+    {
+        string file = Path.GetFileName((name ?? "").Trim());
+        if (string.IsNullOrEmpty(file)) throw new AppException(400, "Не указан файл резервной копии");
+
+        bool isDb = file.StartsWith("kanban-", StringComparison.OrdinalIgnoreCase)
+                    && file.EndsWith(".db", StringComparison.OrdinalIgnoreCase);
+        bool isSnapshot = file.StartsWith("kanban-local-", StringComparison.OrdinalIgnoreCase)
+                          && file.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+
+        bool allowed = kind switch
+        {
+            BackupKind.Database => isDb,
+            BackupKind.Snapshot => isSnapshot,
+            _ => isDb || isSnapshot,
+        };
+        if (!allowed)
+            throw new AppException(400, "Подходит только копия базы kanban-*.db или снимок kanban-local-*.json");
+
+        string path = Path.Combine(backupDir, file);
+        if (!File.Exists(path)) throw new AppException(404, "Резервная копия не найдена");
+        return path;
     }
 
     private static IResult Guard(Func<IResult> action)

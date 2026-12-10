@@ -725,6 +725,8 @@ public sealed class SyncService
             Directory.CreateDirectory(_store.BackupDir);
             string name = $"kanban-local-{DateTime.Now:yyyyMMdd-HHmmss}.json";
             File.WriteAllText(Path.Combine(_store.BackupDir, name), _store.ExportJson(), new UTF8Encoding(false));
+            // Снимки перед синхронизацией подчиняются тому же лимиту, что и копии базы.
+            _store.PruneBackups(_store.BackupsToKeep);
         }
         catch (Exception ex) { AppLog.Error("Сохранение локальной копии перед синхронизацией", ex); }
     }

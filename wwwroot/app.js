@@ -71,6 +71,8 @@ const api = {
   deleteAttachment: (id) => request('DELETE', `/api/attachments/${id}`),
 
   backup: () => request('POST', '/api/backup', {}),
+  restoreBackup: (file) => request('POST', '/api/backup/restore', { file }),
+  backupFileUrl: (name) => '/api/backup/file?name=' + encodeURIComponent(name),
   info: () => request('GET', '/api/info'),
   quit: () => request('POST', '/api/quit', {}),
   checkUpdate: (force) => request('GET', '/api/update/check' + (force ? '?force=1' : '')),
@@ -1840,11 +1842,37 @@ async function showInfo() {
       const list = document.createElement('ul');
       list.className = 'backup-list';
       for (const b of info.backups) {
-        const li = document.createElement('li');
-        li.textContent = `${b.name} · ${b.date} · ${formatSize(b.size)}`;
-        list.appendChild(li);
+        list.appendChild(backupRow(
+          `${b.name} · ${b.date} · ${formatSize(b.size)}`,
+          'Восстановить',
+          () => restoreBackup(b.name),
+        ));
       }
       body.appendChild(list);
+    }
+
+    const snapshots = info.snapshots || [];
+    if (snapshots.length) {
+      const hs = document.createElement('h3');
+      hs.textContent = 'Снимки перед синхронизацией';
+      body.appendChild(hs);
+
+      const hint = document.createElement('p');
+      hint.className = 'v';
+      hint.style.cssText = 'font-family:inherit;color:var(--muted)';
+      hint.textContent = 'Это данные в JSON, а не файл базы: возвращаются импортом с заменой текущих досок.';
+      body.appendChild(hint);
+
+      const slist = document.createElement('ul');
+      slist.className = 'backup-list';
+      for (const s of snapshots) {
+        slist.appendChild(backupRow(
+          `${s.name} · ${s.date} · ${formatSize(s.size)}`,
+          'Импортировать',
+          () => importSnapshot(s.name),
+        ));
+      }
+      body.appendChild(slist);
     }
 
     const note = document.createElement('p');
@@ -1899,6 +1927,17 @@ function exportZip() {
   download('/api/export/zip');
 }
 
+async function postImport(body) {
+  const res = await fetch('/api/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream' },
+    body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
 function importData() {
   const input = document.createElement('input');
   input.type = 'file';
@@ -1909,13 +1948,7 @@ function importData() {
     if (!confirm(`Импортировать «${file.name}»?\n\nТекущие доски будут заменены. Перед заменой автоматически создаётся резервная копия.`)) return;
 
     try {
-      const res = await fetch('/api/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: file,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || res.statusText);
+      const data = await postImport(file);
       await refresh();
       toast(`Импортировано: досок ${data.boards}, карточек ${data.cards}`, 'ok');
     } catch (err) {
@@ -1923,6 +1956,90 @@ function importData() {
     }
   };
   input.click();
+}
+
+/** Снимок из backups\kanban-local-*.json возвращается тем же импортом, что и файл с диска. */
+async function importSnapshot(name) {
+  if (!confirm(`Импортировать снимок «${name}»?\n\nТекущие доски будут заменены. Перед заменой автоматически создаётся резервная копия.`)) return;
+
+  try {
+    const res = await fetch(api.backupFileUrl(name), { cache: 'no-store' });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || res.statusText);
+    }
+    const data = await postImport(await res.blob());
+    $('#infoDialog').close();
+    await refresh();
+    toast(`Импортировано: досок ${data.boards}, карточек ${data.cards}`, 'ok');
+  } catch (err) {
+    toast('Импорт не выполнен: ' + err.message, 'err');
+  }
+}
+
+/** Строка списка копий: текст и кнопка действия. */
+function backupRow(text, actionLabel, action) {
+  const li = document.createElement('li');
+  li.className = 'backup-row';
+
+  const span = document.createElement('span');
+  span.className = 'backup-name';
+  span.textContent = text;
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn sm';
+  btn.textContent = actionLabel;
+  btn.addEventListener('click', action);
+
+  li.append(span, btn);
+  return li;
+}
+
+/** Восстановление базы из копии: страховочная копия, закрытие приложения, подмена и перезапуск. */
+async function restoreBackup(name) {
+  let syncOn = false;
+  try {
+    const st = await api.syncStatus();
+    syncOn = !!(st && st.enabled);
+  } catch { /* сборка без синхронизации */ }
+
+  let text = `Восстановить базу из «${name}»?\n\n`
+    + 'Текущая база будет заменена выбранной копией, перед заменой создаётся страховочная копия.\n'
+    + 'Приложение закроется и запустится заново — доска станет доступна через несколько секунд.';
+  if (syncOn) {
+    text += '\n\nВключена синхронизация: восстановленная версия может уехать на сервер при следующей синхронизации.';
+  }
+  if (!confirm(text)) return;
+
+  try {
+    await api.restoreBackup(name);
+  } catch (err) {
+    toast('Восстановление не выполнено: ' + err.message, 'err');
+    return;
+  }
+
+  $('#infoDialog').close();
+  document.body.innerHTML = '<div class="empty-board" style="grid-row:1/-1"><h2>База восстановлена</h2>'
+    + '<p>Приложение перезапускается… Эта страница обновится сама.</p></div>';
+
+  // Ждём, пока поднимется новый экземпляр: он ответит на /api/health.
+  const started = Date.now();
+  const timer = setInterval(async () => {
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        clearInterval(timer);
+        location.reload();
+        return;
+      }
+    } catch { /* приложение ещё не запустилось */ }
+
+    if (Date.now() - started > 45000) {
+      clearInterval(timer);
+      toast('Приложение не ответило — запустите Kanban.exe и откройте доску заново.', 'err');
+    }
+  }, 1500);
 }
 
 async function quitApp() {

@@ -1,4 +1,4 @@
-﻿# Сборка портативных версий: dist\Kanban (с WebDAV) и dist\Kanban-Basic (без синхронизации)
+# Сборка портативных версий: dist\Kanban (с WebDAV) и dist\Kanban-Basic (без синхронизации)
 param(
     [string]$Configuration = "Release",
     [string]$OutDir = "dist\Kanban",
@@ -14,6 +14,18 @@ function Add-Extras([string]$dir, [string]$readme) {
     Copy-Item "assets\kanban.ico" (Join-Path $dir "kanban.ico") -Force
     Copy-Item "assets\shortcut.ps1" $dir -Force
     Copy-Item "assets\Создать ярлык на рабочем столе.cmd" $dir -Force
+    Copy-Item "assets\restore-backup.ps1" $dir -Force
+    Copy-Item "assets\Восстановить базу из копии.cmd" $dir -Force
+
+    # Windows PowerShell 5.1 читает .ps1 без BOM как ANSI: кириллица в выводе ломается,
+    # а файл перестаёт разбираться. Дописываем BOM, если его потерял редактор.
+    $restoreCopy = Join-Path $dir "restore-backup.ps1"
+    $bytes = [System.IO.File]::ReadAllBytes($restoreCopy)
+    if (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) {
+        $text = [System.IO.File]::ReadAllText($restoreCopy, [System.Text.Encoding]::UTF8)
+        [System.IO.File]::WriteAllText($restoreCopy, $text, (New-Object System.Text.UTF8Encoding($true)))
+        Write-Host "restore-backup.ps1: BOM добавлен"
+    }
 }
 
 if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }

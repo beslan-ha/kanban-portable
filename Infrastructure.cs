@@ -10,7 +10,15 @@ public sealed class AppConfig
     public int Port { get; set; } = 5183;
     public bool OpenBrowser { get; set; } = true;
     public bool BackupOnStart { get; set; } = true;
-    public int BackupsToKeep { get; set; } = 30;
+
+    /// <summary>Сколько резервных копий хранить в backups\. Больше 5 не даёт значение из конфига.</summary>
+    public int BackupsToKeep { get; set; } = MaxBackupsToKeep;
+
+    /// <summary>Нижняя граница: меньше трёх копий хранить не имеет смысла.</summary>
+    public const int MinBackupsToKeep = 3;
+
+    /// <summary>Жёсткий потолок, чтобы папка backups\ не разрасталась.</summary>
+    public const int MaxBackupsToKeep = 5;
     /// <summary>Проверять папку updates при запуске.</summary>
     public bool CheckUpdatesOnStart { get; set; } = true;
     /// <summary>Устанавливать найденное обновление без подтверждения.</summary>
@@ -58,7 +66,12 @@ public sealed class AppConfig
         }
 
         if (cfg.Port is < 1024 or > 65000) cfg.Port = 5183;
-        if (cfg.BackupsToKeep < 3) cfg.BackupsToKeep = 3;
+
+        // Раньше по умолчанию хранилось 30 копий. Верхнюю границу теперь держим жёстко,
+        // а изменённое значение записываем обратно, чтобы конфиг не расходился с делом.
+        int configuredBackups = cfg.BackupsToKeep;
+        cfg.BackupsToKeep = Math.Clamp(cfg.BackupsToKeep, MinBackupsToKeep, MaxBackupsToKeep);
+        if (configuredBackups != cfg.BackupsToKeep) cfg.Save(dir);
         if (cfg.UpdateCheckMinutes < 1) cfg.UpdateCheckMinutes = 1440;
         if (string.IsNullOrWhiteSpace(cfg.UpdateRepo)) cfg.UpdateRepo = "beslan-ha/kanban-portable";
         if (string.IsNullOrWhiteSpace(cfg.UpdateApiBase)) cfg.UpdateApiBase = "https://api.github.com";

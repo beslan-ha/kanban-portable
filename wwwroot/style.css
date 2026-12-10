@@ -595,6 +595,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .info-links a:hover { text-decoration: underline; }
 .info h3 { margin: 6px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .backup-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-family: "Cascadia Mono", Consolas, monospace; color: var(--muted); max-height: 150px; overflow: auto; }
+.backup-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.backup-row .backup-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backup-row .btn { flex: none; font-family: inherit; }
 
 /* ---------- статусбар ---------- */
 .statusbar {

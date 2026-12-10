@@ -738,12 +738,12 @@ public sealed class Store
 
     // ---------- резервные копии и перенос ----------
 
-    public string Backup()
+    public string Backup(string prefix = "kanban")
     {
         Directory.CreateDirectory(BackupDir);
-        string name = $"kanban-{DateTime.Now:yyyyMMdd-HHmmss}.db";
+        string name = $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss}.db";
         string path = Path.Combine(BackupDir, name);
-        if (File.Exists(path)) path = Path.Combine(BackupDir, $"kanban-{DateTime.Now:yyyyMMdd-HHmmss-fff}.db");
+        if (File.Exists(path)) path = Path.Combine(BackupDir, $"{prefix}-{DateTime.Now:yyyyMMdd-HHmmss-fff}.db");
 
         using (var src = Open())
         using (var dst = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -772,11 +772,20 @@ public sealed class Store
     {
         try
         {
-            var files = new DirectoryInfo(BackupDir).GetFiles("kanban-*.db")
+            var dir = new DirectoryInfo(BackupDir);
+            if (!dir.Exists) return;
+
+            // В backups\ лежат копии базы (kanban-*.db) и снимки перед синхронизацией
+            // (kanban-local-*.json). Общий лимит считается по обоим видам, иначе JSON-копии
+            // копились бы без ограничений.
+            var files = dir.GetFiles("kanban-*.db")
+                .Concat(dir.GetFiles("kanban-local-*.json"))
                 .OrderByDescending(f => f.LastWriteTimeUtc)
                 .Skip(keep)
                 .ToList();
+
             foreach (var f in files) f.Delete();
+            if (files.Count > 0) AppLog.Info($"Резервные копии: удалено старых {files.Count}, хранится не больше {keep}");
         }
         catch (Exception ex) { AppLog.Error("Очистка старых копий", ex); }
     }
