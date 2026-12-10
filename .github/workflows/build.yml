@@ -26,13 +26,40 @@ jobs:
         shell: pwsh
         run: ./build.ps1
 
-      - name: Pack release archives
+      - name: Read version
+        id: version
         shell: pwsh
         run: |
           $version = (Get-Item 'dist/Kanban/Kanban.exe').VersionInfo.FileVersion.Split('.')[0..2] -join '.'
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Pack release archives
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.value }}"
           New-Item -ItemType Directory 'dist/release' -Force | Out-Null
           Compress-Archive -Path 'dist/Kanban/*' -DestinationPath "dist/release/Kanban-$version-win-x64.zip" -CompressionLevel Optimal
           Compress-Archive -Path 'dist/Kanban-Basic/*' -DestinationPath "dist/release/Kanban-Basic-$version-win-x64.zip" -CompressionLevel Optimal
+
+      # Текст релиза лежит в docs/release-notes/<версия>.md; если файла нет — берём шаблон.
+      # Контрольные суммы считаются по готовым архивам, поэтому их не нужно вписывать руками.
+      - name: Prepare release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.value }}"
+          $full = (Get-FileHash "dist/release/Kanban-$version-win-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          $basic = (Get-FileHash "dist/release/Kanban-Basic-$version-win-x64.zip" -Algorithm SHA256).Hash.ToLower()
+
+          $notes = "docs/release-notes/$version.md"
+          if (-not (Test-Path $notes)) {
+            Write-Host "Нет файла $notes — использую шаблон"
+            $notes = 'docs/release-notes/_template.md'
+          }
+
+          $body = Get-Content $notes -Raw -Encoding UTF8
+          $body = $body.Replace('{{VERSION}}', $version).Replace('{{SHA256_FULL}}', $full).Replace('{{SHA256_BASIC}}', $basic)
+          Set-Content 'dist/release/notes.md' $body -Encoding utf8 -NoNewline
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -45,5 +72,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          name: Kanban ${{ steps.version.outputs.value }}
+          body_path: dist/release/notes.md
           files: dist/release/*.zip
-          generate_release_notes: true

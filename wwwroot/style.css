@@ -472,7 +472,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .dialog.small { width: min(400px, calc(100vw - 32px)); }
 .dialog::backdrop { background: rgba(6, 8, 12, .62); backdrop-filter: blur(2px); }
-.dialog form, .dialog > .dialog-head + .info { padding: 0; }
 .dialog form { padding: 16px 18px 14px; display: flex; flex-direction: column; gap: 12px; }
 
 .dialog-head {
@@ -584,9 +583,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 .dialog-foot { display: flex; gap: 8px; align-items: center; padding-top: 4px; flex-wrap: wrap; }
+/* Диалог без формы (сведения о приложении): футер не наследует отступы формы. */
+.dialog > .dialog-foot { padding: 4px 18px 16px; }
 .hint { margin: 0; font-size: 11.5px; color: var(--muted); text-align: right; }
 
-.info { padding: 4px 18px 16px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.info { padding: 6px 18px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
 .info-row { display: flex; gap: 10px; align-items: baseline; }
 .info-row .k { color: var(--muted); min-width: 118px; flex: none; font-size: 12px; }
 .info-row .v { word-break: break-all; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; }

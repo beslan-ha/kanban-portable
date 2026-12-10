@@ -48,7 +48,10 @@ pwsh -NoProfile -File .\make-update.ps1 -Version 1.3.7 -Notes "Что новог
 (`<Version>`) и в `Program.cs`, иначе `make-update.ps1` откажется собирать обновление.
 
 CI: `.github/workflows/build.yml` собирает обе версии на `windows-latest`, пакует zip в
-`dist/release/` и по тегу `v*` публикует GitHub Release.
+`dist/release/` и по тегу `v*` публикует GitHub Release. Заголовок релиза — `Kanban <версия>`,
+текст берётся из `docs/release-notes/<версия>.md` (если файла нет — `_template.md`), а SHA256
+обоих архивов подставляются в `{{SHA256_FULL}}` / `{{SHA256_BASIC}}` автоматически. Поэтому
+для нового релиза достаточно добавить `docs/release-notes/<версия>.md` по образцу 1.3.7.
 
 ## Карта файлов
 
