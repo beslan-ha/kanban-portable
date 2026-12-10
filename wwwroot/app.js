@@ -2228,12 +2228,14 @@ function renderSyncStatus() {
 
 function renderSyncBanner() {
   const banner = $('#syncBanner');
-  if (!syncStatus?.conflict) {
+  if (!syncStatus?.conflict || !syncStatus.configured) {
     banner.classList.add('hidden');
     return;
   }
 
-  const parts = ['Данные менялись и на этом ПК, и на сервере.'];
+  const parts = [syncStatus.restored
+    ? 'База восстановлена из копии, а на сервере другая версия.'
+    : 'Данные менялись и на этом ПК, и на сервере.'];
   if (syncStatus.lastSyncAt) parts.push('Последняя синхронизация: ' + syncStatus.lastSyncAt + '.');
   $('#syncBannerText').textContent = parts.join(' ') +
     ' Выберите, какую версию оставить — вторая сохранится в backups.';

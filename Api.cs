@@ -246,6 +246,11 @@ public static class Api
             // создаётся страховочная копия — её уборка может удалить исходный файл.
             DbRestore.Stage(store.DataDir, path);
             store.Backup("kanban-before-restore");
+#if !NOSYNC
+            // Восстановленная база не должна молча уехать на сервер: следующая синхронизация
+            // покажет выбор версии, как при конфликте.
+            sync.MarkRestored();
+#endif
             DbRestore.Launch(store.DataDir, Path.GetFileName(path), quit);
 
             return Results.Json(new { ok = true, restarting = true, file = Path.GetFileName(path) });

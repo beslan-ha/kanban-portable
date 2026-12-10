@@ -58,6 +58,8 @@ public sealed class SyncStatusDto
     public bool PendingChanges { get; set; }
     public bool Running { get; set; }
     public bool Conflict { get; set; }
+    /// <summary>Конфликт вызван восстановлением базы из копии, а не правками на двух ПК.</summary>
+    public bool Restored { get; set; }
     public string? LastSyncAt { get; set; }
     public string? LastError { get; set; }
     public string? LastAction { get; set; }
@@ -346,6 +348,13 @@ public sealed class SyncState
     public string? LastMessage { get; set; }
     public bool Conflict { get; set; }
     public string? ConflictAt { get; set; }
+
+    /// <summary>
+    /// База восстановлена из копии. Локальная версия заведомо не та, что на сервере,
+    /// поэтому автосинхронизация обязана спросить, а не отправить её молча.
+    /// </summary>
+    public bool Restored { get; set; }
+    public string? RestoredAt { get; set; }
 }
 
 /// <summary>
@@ -406,11 +415,35 @@ public sealed class SyncService
             PendingChanges = pending,
             Running = _gate.CurrentCount == 0,
             Conflict = _state.Conflict,
+            Restored = _state.Restored,
             LastSyncAt = NullIfEmpty(_state.LastSyncAt),
             LastError = _state.LastError,
             LastAction = _state.LastAction,
             LastMessage = _state.LastMessage,
         };
+    }
+
+    /// <summary>
+    /// Отмечает, что база только что восстановлена из копии. Локальная версия заведомо
+    /// не та, что на сервере, поэтому следующая автосинхронизация не отправляет её молча,
+    /// а показывает выбор версии — как при обычном конфликте.
+    /// </summary>
+    public void MarkRestored()
+    {
+        _state.Restored = true;
+        _state.RestoredAt = Now();
+
+        // Баннер про выбор версии уместен только когда синхронизация вообще настроена.
+        // Если её нет, флага достаточно: конфликт возникнет при первой же синхронизации.
+        if (IsConfigured)
+        {
+            _state.Conflict = true;
+            _state.ConflictAt = Now();
+            _state.LastAction = "conflict";
+            _state.LastMessage = "База восстановлена из копии. Выберите, какая версия останется главной.";
+        }
+
+        SaveState();
     }
 
     public void SaveOptions(SyncConfigReq req)
@@ -486,6 +519,7 @@ public sealed class SyncService
 
             string action;
             if (mode is "push" or "pull" or "both") action = mode;
+            else if (_state.Restored && remote is not null) action = "conflict"; // восстановленная база не уходит молча
             else if (remote is null) action = "push";
             else if (!hasState) action = "conflict"; // первый запуск, а на сервере уже есть данные
             else if (!localChanged && !remoteChanged) action = "none";
@@ -510,13 +544,17 @@ public sealed class SyncService
                     _state.Conflict = true;
                     _state.ConflictAt = Now();
                     _state.LastAction = "conflict";
-                    _state.LastMessage = "Данные менялись и здесь, и на сервере";
+                    _state.LastMessage = _state.Restored
+                        ? "База восстановлена из копии. Выберите, какая версия останется главной."
+                        : "Данные менялись и здесь, и на сервере";
                     SaveState();
                     return new SyncRunResult
                     {
                         Action = "conflict",
                         Conflict = true,
-                        Message = "Данные менялись и на этом ПК, и на сервере. Выберите, какую версию оставить.",
+                        Message = _state.Restored
+                            ? "База восстановлена из копии, а на сервере другая версия. Выберите, какую оставить."
+                            : "Данные менялись и на этом ПК, и на сервере. Выберите, какую версию оставить.",
                         RemoteSize = remote?.Bytes.Length ?? 0,
                         RemoteDevice = remote?.Device,
                         RemoteCreatedAt = remote?.CreatedAt,
@@ -583,6 +621,8 @@ public sealed class SyncService
         _state.LastMessage = uploaded > 0 ? $"Данные и вложений: {uploaded}" : "Данные отправлены";
         _state.Conflict = false;
         _state.ConflictAt = null;
+        _state.Restored = false;
+        _state.RestoredAt = null;
         SaveState();
 
         return Success("push", _state.LastMessage!, uploadedFiles: uploaded);
@@ -627,6 +667,8 @@ public sealed class SyncService
         _state.LastMessage = downloaded > 0 ? $"Данные и вложений: {downloaded}" : "Данные получены";
         _state.Conflict = false;
         _state.ConflictAt = null;
+        _state.Restored = false;
+        _state.RestoredAt = null;
         SaveState();
 
         return Success(keepLocalCopy ? "both" : "pull",
