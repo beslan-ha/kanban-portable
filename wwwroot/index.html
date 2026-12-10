@@ -259,6 +259,14 @@
         <label class="check-inline"><input id="syncOnExit" type="checkbox"> при выходе</label>
       </div>
 
+      <div class="sync-interval">
+        <span class="sync-interval-label">Автоматически:</span>
+        <label class="check-inline"><input type="radio" name="syncInterval" value="0" checked> выключено</label>
+        <label class="check-inline"><input type="radio" name="syncInterval" value="5"> каждые 5 мин</label>
+        <label class="check-inline"><input type="radio" name="syncInterval" value="10"> 10 мин</label>
+        <label class="check-inline"><input type="radio" name="syncInterval" value="30"> 30 мин</label>
+      </div>
+
       <p id="syncStatusLine" class="hint-left">Загрузка состояния…</p>
       <pre id="syncLog" class="sync-log hidden"></pre>
     </div>

@@ -77,6 +77,8 @@ public sealed class AppConfig
         if (string.IsNullOrWhiteSpace(cfg.UpdateApiBase)) cfg.UpdateApiBase = "https://api.github.com";
 #if !NOSYNC
         cfg.Sync ??= new SyncOptions();
+        // В конфиге мог оказаться интервал, которого нет в списке, — оставляем только 0/5/10/30.
+        cfg.Sync.IntervalMinutes = SyncOptions.NormalizeInterval(cfg.Sync.IntervalMinutes);
 #endif
         return cfg;
     }

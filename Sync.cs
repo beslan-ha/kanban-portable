@@ -20,6 +20,15 @@ public sealed class SyncOptions
     public bool OnStart { get; set; } = true;
     public bool OnExit { get; set; } = true;
 
+    /// <summary>
+    /// Автоматическая синхронизация по таймеру, минут: 0 — выключена, иначе 5, 10 или 30.
+    /// Значение вне списка приводится к 0 (см. NormalizeInterval).
+    /// </summary>
+    public int IntervalMinutes { get; set; }
+
+    /// <summary>Допустимые интервалы. Одно из значений: 0 (выкл), 5, 10, 30.</summary>
+    public static int NormalizeInterval(int minutes) => minutes is 5 or 10 or 30 ? minutes : 0;
+
     /// <summary>Пароль в памяти. В JSON не сохраняется.</summary>
     [JsonIgnore]
     public string Password { get; set; } = "";
@@ -37,6 +46,8 @@ public sealed class SyncConfigReq
     public bool? Enabled { get; set; }
     public bool? OnStart { get; set; }
     public bool? OnExit { get; set; }
+    /// <summary>0 | 5 | 10 | 30; другие значения приводятся к 0.</summary>
+    public int? IntervalMinutes { get; set; }
 }
 
 public sealed class SyncRunReq
@@ -54,6 +65,8 @@ public sealed class SyncStatusDto
     public string Folder { get; set; } = "";
     public bool OnStart { get; set; }
     public bool OnExit { get; set; }
+    /// <summary>Интервал автоматической синхронизации, минут; 0 — выключена.</summary>
+    public int IntervalMinutes { get; set; }
     public bool HasPassword { get; set; }
     public bool PendingChanges { get; set; }
     public bool Running { get; set; }
@@ -378,6 +391,9 @@ public sealed class SyncService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private SyncState _state;
 
+    /// <summary>Коллекции на сервере уже проверены в этом сеансе — не повторяем MKCOL каждый раз.</summary>
+    private bool _foldersEnsured;
+
     public SyncService(Store store, AppConfig cfg, string dir)
     {
         _store = store;
@@ -396,6 +412,9 @@ public sealed class SyncService
     public bool IsConfigured =>
         Options.Url.Trim().Length > 0 && Options.Login.Trim().Length > 0 && Options.HasPassword;
 
+    /// <summary>Есть неразрешённый конфликт: автоматическая синхронизация ждёт решения пользователя.</summary>
+    public bool HasPendingConflict => _state.Conflict;
+
     public SyncStatusDto GetStatus()
     {
         bool pending;
@@ -411,6 +430,7 @@ public sealed class SyncService
             Folder = Options.Folder,
             OnStart = Options.OnStart,
             OnExit = Options.OnExit,
+            IntervalMinutes = Options.IntervalMinutes,
             HasPassword = Options.HasPassword,
             PendingChanges = pending,
             Running = _gate.CurrentCount == 0,
@@ -456,6 +476,10 @@ public sealed class SyncService
         if (req.Enabled is bool enabled) o.Enabled = enabled;
         if (req.OnStart is bool onStart) o.OnStart = onStart;
         if (req.OnExit is bool onExit) o.OnExit = onExit;
+        if (req.IntervalMinutes is int interval) o.IntervalMinutes = SyncOptions.NormalizeInterval(interval);
+
+        // Адрес или папка могли смениться — созданные коллекции нужно проверить заново.
+        _foldersEnsured = false;
 
         if (!string.IsNullOrEmpty(req.Password))
         {
@@ -508,7 +532,15 @@ public sealed class SyncService
             var ct = cts.Token;
 
             using var client = new WebDavClient(Options.Url, Options.Login, ResolvePassword(), Options.Folder);
-            await client.EnsureFolderAsync(ct);
+
+            // Коллекции создаём один раз за сеанс: при синхронизации каждые 5 минут два MKCOL
+            // в каждом проходе — лишние запросы к серверу. Если папку убрали снаружи, ответ
+            // 404/409 сбросит флаг (см. catch ниже), и следующий проход создаст её заново.
+            if (!_foldersEnsured)
+            {
+                await client.EnsureFolderAsync(ct);
+                _foldersEnsured = true;
+            }
 
             var local = BuildLocal();
             var remote = await FetchRemoteAsync(client, ct);
@@ -530,6 +562,11 @@ public sealed class SyncService
             switch (action)
             {
                 case "none":
+                    // Сверка состоялась, хотя передавать было нечего: время в интерфейсе должно
+                    // двигаться, иначе при синхронизации по таймеру кажется, что она не идёт.
+                    _state.LastSyncAt = Now();
+                    _state.LastError = null;
+                    SaveState();
                     return Success("none", "Изменений нет — данные уже совпадают с сервером");
 
                 case "push":
@@ -563,6 +600,8 @@ public sealed class SyncService
         }
         catch (SyncException ex)
         {
+            // Папку могли удалить на сервере уже после первого прохода — проверим её заново.
+            if (ex.Status is 404 or 409) _foldersEnsured = false;
             return Error(ex.Message);
         }
         catch (OperationCanceledException)

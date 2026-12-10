@@ -303,6 +303,56 @@ internal static class Program
         }
 #endif
 
+#if !NOSYNC
+        // Периодическая синхронизация. Отдельный таймер под каждое значение не нужен: раз в 30 секунд
+        // смотрим, не пора ли, поэтому смена интервала в настройках действует без перезапуска.
+        var autoSyncLock = new object();
+        DateTime autoSyncDue = cfg.Sync.IntervalMinutes > 0
+            ? DateTime.UtcNow.AddMinutes(cfg.Sync.IntervalMinutes)
+            : DateTime.UtcNow;
+
+        var autoSyncTimer = new System.Threading.Timer(_ =>
+        {
+            try
+            {
+                int minutes = SyncOptions.NormalizeInterval(cfg.Sync.IntervalMinutes);
+                if (stopped || !cfg.Sync.Enabled || minutes <= 0 || !sync.IsConfigured) return;
+
+                lock (autoSyncLock)
+                {
+                    var interval = TimeSpan.FromMinutes(minutes);
+                    // Интервал уменьшили — не ждём прежнего срока.
+                    if (autoSyncDue > DateTime.UtcNow + interval) autoSyncDue = DateTime.UtcNow + interval;
+                    if (DateTime.UtcNow < autoSyncDue) return;
+                    autoSyncDue = DateTime.UtcNow + interval;
+                }
+
+                // Конфликт не разрешён — решение за пользователем, незачем дёргать сервер каждые N минут.
+                if (sync.HasPendingConflict)
+                {
+                    AppLog.Info("Автосинхронизация пропущена: не разрешён конфликт версий");
+                    return;
+                }
+
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var result = await sync.RunAsync("auto");
+                        AppLog.Info($"Автосинхронизация ({minutes} мин): {result.Action} — {result.Message}");
+
+                        if (result.Conflict)
+                            tray?.Notify("Синхронизация: конфликт", "Данные менялись на двух ПК. Выберите версию в баннере.", ToolTipIcon.Warning);
+                        else if (!result.Ok)
+                            AppLog.Info("Автосинхронизация не выполнена: " + result.Message);
+                    }
+                    catch (Exception ex) { AppLog.Error("Автосинхронизация", ex); }
+                });
+            }
+            catch (Exception ex) { AppLog.Error("Автосинхронизация (таймер)", ex); }
+        }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+#endif
+
         // /api/quit приходит из HTTP-потока, поэтому выходим через таймер в UI-потоке.
         var quitTimer = new System.Windows.Forms.Timer { Interval = 150 };
         quitTimer.Tick += (_, _) =>
@@ -315,6 +365,11 @@ internal static class Program
         quitTimer.Start();
 
         Application.Run(tray);
+
+#if !NOSYNC
+        // Приложение закрывается — таймер больше не нужен.
+        try { autoSyncTimer.Dispose(); } catch { }
+#endif
 
         RuntimeInfo.Delete(AppDir);
         AppLog.Info("Kanban остановлен");

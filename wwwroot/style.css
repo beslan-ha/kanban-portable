@@ -798,6 +798,9 @@ body.font-large .statusbar { gap: 4px 10px; padding: 6px 12px; }
   cursor: pointer;
 }
 .check-inline input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
+.sync-interval { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.sync-interval .sync-interval-label { font-size: 12.5px; color: var(--muted); }
+.check-inline input[type="radio"] { width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; }
 .sync-log {
   margin: 0;
   padding: 9px 11px;

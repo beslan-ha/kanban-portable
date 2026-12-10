@@ -2325,6 +2325,11 @@ async function openSyncDialog() {
     $('#syncEnabled').checked = !!s.enabled;
     $('#syncOnStart').checked = !!s.onStart;
     $('#syncOnExit').checked = !!s.onExit;
+
+    const interval = Number(s.intervalMinutes) || 0;
+    for (const radio of document.querySelectorAll('input[name="syncInterval"]')) {
+      radio.checked = Number(radio.value) === interval;
+    }
     $('#syncPassword').value = '';
     $('#syncPassword').placeholder = s.hasPassword ? 'сохранён — оставьте пустым' : 'пароль приложения';
   }
@@ -2349,7 +2354,8 @@ function updateSyncDialogStatus() {
     line.textContent = 'Ошибка: ' + s.lastError;
   } else {
     const pending = s.pendingChanges ? ' Есть несинхронизированные изменения.' : '';
-    line.textContent = 'Последняя синхронизация: ' + (s.lastSyncAt || 'ещё не выполнялась') + '.' + pending;
+    const interval = s.intervalMinutes > 0 ? ` Автосинхронизация: каждые ${s.intervalMinutes} мин.` : '';
+    line.textContent = 'Последняя синхронизация: ' + (s.lastSyncAt || 'ещё не выполнялась') + '.' + pending + interval;
   }
 }
 
@@ -2361,6 +2367,7 @@ async function saveSyncFields() {
     enabled: $('#syncEnabled').checked,
     onStart: $('#syncOnStart').checked,
     onExit: $('#syncOnExit').checked,
+    intervalMinutes: Number(document.querySelector('input[name="syncInterval"]:checked')?.value || 0),
   };
 
   const password = $('#syncPassword').value;
