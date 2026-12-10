@@ -62,6 +62,7 @@ CI: `.github/workflows/build.yml` собирает обе версии на `win
 | `Sync.cs` | WebDAV-клиент и движок синхронизации снимком (в версии `-p:NoSync=true` исключён из сборки) |
 | `Updater.cs` | установка обновления из `updates\` через cmd-скрипт, замена exe, перезапуск |
 | `wwwroot/` | `index.html`, `style.css`, `app.js`, `favicon.svg` — весь интерфейс |
+| `tools/webdav-mock.py` | заглушка WebDAV для проверки синхронизации (Python 3, без зависимостей) |
 | `assets/` | иконка `kanban.ico`, `shortcut.ps1`, `Создать ярлык на рабочем столе.cmd` |
 | `docs/` | скриншоты для README |
 | `build.ps1`, `make-update.ps1` | сборка двух версий, упаковка обновления |
@@ -148,8 +149,13 @@ file_name, original_name, size). Файлы вложений — в `files\` п�
 1. `dotnet build` (или `build.ps1 -FullOnly`) — без предупреждений и ошибок;
 2. ручной прогон собранного `dist\Kanban\Kanban.exe`: интерфейс открывается, карточка
    создаётся и сохраняется после перезапуска, экспорт CSV открывается в Excel без «кракозябр»;
-3. для правок в `Sync.cs` — проверка на локальном WebDAV-сервере (можно поднять заглушку),
-   реальные Яндекс.Диск и Mail.ru требуют аккаунта и в CI не проверяются.
+3. для правок в `Sync.cs` — прогон на заглушке `tools/webdav-mock.py` (Python 3, без зависимостей):
+   `python tools/webdav-mock.py 5230`, в настройках синхронизации адрес `http://127.0.0.1:5230`,
+   логин и пароль любые, папка `Kanban`. Минимальный сценарий: push на пустой сервер → изменить
+   карточки → `POST /api/sync/run` и сверить `action` (push/pull/none/conflict). Для восстановления:
+   сделать копию, изменить данные, восстановить копию и убедиться, что автосинхронизация даёт
+   `conflict`, а ETag `kanban.json` на сервере не изменился; затем `POST /api/sync/resolve`.
+   Реальные Яндекс.Диск и Mail.ru требуют аккаунта и в CI не проверяются.
 
 После ручного запуска удалить из `dist\` рабочие файлы (`kanban.db`, `kanban.log`,
 `kanban.config.json`, `sync-state.json`, `runtime.json`, `backups\`, `files\`, `updates\`).
